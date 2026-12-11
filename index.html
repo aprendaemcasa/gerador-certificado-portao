@@ -49,11 +49,18 @@
     .bottom-note { margin-top:25px; color:#9a8350; font-size:9px; font-weight:700; letter-spacing:.17em; text-transform:uppercase; }
     @media (max-width:850px) { body { padding:20px 12px 30px; } .layout { grid-template-columns:1fr; } .controls { padding:19px; } .certificate { min-height:390px; } }
     @media (max-width:520px) { .certificate { min-height:360px; padding:35px 25px; } .ornament { width:38px; height:38px; } .tl { top:22px; left:22px; } .tr { top:22px; right:22px; } .bl { bottom:22px; left:22px; } .br { bottom:22px; right:22px; } .seal { width:42px; height:42px; font-size:20px; margin-bottom:9px; } .course { margin-bottom:12px; } .student { margin:12px 0; } .meta { margin-top:16px; } .bottom-note { margin-top:16px; } }
+    /* Área de exportação com proporção A4 horizontal exata (297:210). */
     #certificate.pdf-export {
-      width:1122px !important; height:794px !important; min-height:0 !important;
-      max-height:794px !important; aspect-ratio:auto !important; padding:83px 95px !important;
+      position:relative !important; box-sizing:border-box !important;
+      display:flex !important; flex:0 0 1122px !important;
+      width:1122px !important; min-width:1122px !important; max-width:1122px !important;
+      height:794px !important; min-height:794px !important; max-height:794px !important;
+      aspect-ratio:auto !important; margin:0 !important; padding:78px 92px !important;
       border:0 !important; box-shadow:none !important; overflow:hidden !important;
+      transform:none !important;
     }
+    #certificate.pdf-export:before { inset:13px !important; }
+    #certificate.pdf-export:after { inset:20px !important; }
     #certificate.pdf-export .ornament { width:68px !important; height:68px !important; }
     #certificate.pdf-export .tl { top:25px !important; left:25px !important; }
     #certificate.pdf-export .tr { top:25px !important; right:25px !important; }
@@ -197,6 +204,9 @@
         status.style.color = '#475569';
         certificate.classList.add('pdf-export');
         try {
+          // Aguarda fontes e layout antes da captura para evitar deslocamento/corte.
+          if (document.fonts && document.fonts.ready) await document.fonts.ready;
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
           await window.html2pdf().set({
             margin: 0,
             filename: 'certificado-' + currentName.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.pdf',
@@ -207,13 +217,19 @@
               backgroundColor: '#fffdf7',
               width: 1122,
               height: 794,
-              windowWidth: 1200,
+              windowWidth: 1122,
+              windowHeight: 794,
               scrollX: 0,
-              scrollY: 0
+              scrollY: 0,
+              logging: false
             },
-            jsPDF: { unit: 'px', format: [1122, 794], orientation: 'landscape' },
-            pagebreak: { mode: [] }
-          }).from(certificate).save();
+            // A4 horizontal em milímetros evita conversão inconsistente de pixels no PDF.
+            jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape', compress: true },
+            pagebreak: { mode: [] },
+            enableLinks: false
+          }).from(certificate).toPdf().get('pdf').then(pdf => {
+            pdf.setProperties({ title: 'Certificado - ' + currentName, subject: 'Guia de Portão Eletrônico do Zero' });
+          }).save();
           status.textContent = 'PDF baixado! O arquivo contém somente o certificado.';
           status.style.color = '#15803d';
         } catch (error) {
