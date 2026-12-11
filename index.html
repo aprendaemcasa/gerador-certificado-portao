@@ -49,20 +49,19 @@
     .bottom-note { margin-top:25px; color:#9a8350; font-size:9px; font-weight:700; letter-spacing:.17em; text-transform:uppercase; }
     @media (max-width:850px) { body { padding:20px 12px 30px; } .layout { grid-template-columns:1fr; } .controls { padding:19px; } .certificate { min-height:390px; } }
     @media (max-width:520px) { .certificate { min-height:360px; padding:35px 25px; } .ornament { width:38px; height:38px; } .tl { top:22px; left:22px; } .tr { top:22px; right:22px; } .bl { bottom:22px; left:22px; } .br { bottom:22px; right:22px; } .seal { width:42px; height:42px; font-size:20px; margin-bottom:9px; } .course { margin-bottom:12px; } .student { margin:12px 0; } .meta { margin-top:16px; } .bottom-note { margin-top:16px; } }
-    /* Área de exportação com proporção A4 horizontal exata (297:210). */
+    /* Renderização dedicada: uma única arte A4 horizontal, sem paginação automática. */
     #certificate.pdf-export {
       position:fixed !important; left:0 !important; top:0 !important; z-index:99999 !important;
-      box-sizing:border-box !important; display:flex !important; flex:0 0 1122px !important;
+      box-sizing:border-box !important; display:flex !important;
       width:1122px !important; min-width:1122px !important; max-width:1122px !important;
       height:794px !important; min-height:794px !important; max-height:794px !important;
-      aspect-ratio:auto !important; margin:0 !important; padding:78px 92px !important;
+      aspect-ratio:auto !important; margin:0 !important; padding:70px 92px !important;
       border:0 !important; box-shadow:none !important; overflow:hidden !important;
       transform:none !important; background:#fffdf7 !important;
     }
     #certificate.pdf-export:before { inset:24px !important; z-index:0 !important; }
     #certificate.pdf-export:after { inset:31px !important; z-index:0 !important; }
-    #certificate.pdf-export > * { position:relative; z-index:1; }
-    #certificate.pdf-export .ornament { width:58px !important; height:58px !important; z-index:2 !important; }
+    #certificate.pdf-export .ornament { position:absolute !important; width:58px !important; height:58px !important; z-index:2 !important; }
     #certificate.pdf-export .tl { top:45px !important; left:45px !important; }
     #certificate.pdf-export .tr { top:45px !important; right:45px !important; }
     #certificate.pdf-export .bl { bottom:45px !important; left:45px !important; }
@@ -136,7 +135,8 @@
       </section>
     </section>
   </main>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script>
     (() => {
       'use strict';
@@ -192,7 +192,7 @@
         if (currentName !== generatedName || !generatedCode) {
           if (!generateCertificate()) return;
         }
-        if (typeof window.html2pdf !== 'function') {
+        if (typeof window.html2canvas !== 'function' || !window.jspdf || typeof window.jspdf.jsPDF !== 'function') {
           status.textContent = 'Não foi possível carregar o gerador de PDF. Verifique sua conexão e tente novamente.';
           status.style.color = '#b45309';
           return;
@@ -205,39 +205,41 @@
         status.style.color = '#475569';
         certificate.classList.add('pdf-export');
         try {
-          // Aguarda fontes e layout antes da captura para evitar deslocamento/corte.
+          // Aguarda fontes e layout antes de capturar o certificado.
           if (document.fonts && document.fonts.ready) await document.fonts.ready;
           await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-          await new Promise(resolve => setTimeout(resolve, 120));
-          await window.html2pdf().set({
-            margin: 0,
-            filename: 'certificado-' + currentName.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.pdf',
-            image: { type: 'jpeg', quality: 0.98 },
-            html2canvas: {
-              scale: 2,
-              useCORS: true,
-              backgroundColor: '#fffdf7',
-              width: 1122,
-              height: 794,
-              windowWidth: 1200,
-              windowHeight: 900,
-              x: 0,
-              y: 0,
-              scrollX: 0,
-              scrollY: 0,
-              logging: false
-            },
-            // A4 horizontal em milímetros evita conversão inconsistente de pixels no PDF.
-            jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape', compress: true },
-            pagebreak: { mode: [] },
-            enableLinks: false
-          }).from(certificate).toPdf().get('pdf').then(pdf => {
-            pdf.setProperties({ title: 'Certificado - ' + currentName, subject: 'Guia de Portão Eletrônico do Zero' });
-          }).save();
-          status.textContent = 'PDF baixado! O arquivo contém somente o certificado.';
+          const canvas = await window.html2canvas(certificate, {
+            scale: 2,
+            backgroundColor: '#fffdf7',
+            width: 1122,
+            height: 794,
+            windowWidth: 1200,
+            windowHeight: 900,
+            scrollX: 0,
+            scrollY: 0,
+            useCORS: true,
+            allowTaint: false,
+            logging: false
+          });
+          const imageData = canvas.toDataURL('image/jpeg', 0.98);
+          // Insere a arte inteira em uma única página A4 paisagem: não há divisão em páginas.
+          const pdf = new window.jspdf.jsPDF({
+            orientation: 'landscape',
+            unit: 'mm',
+            format: 'a4',
+            compress: true
+          });
+          pdf.addImage(imageData, 'JPEG', 0, 0, 297, 210, undefined, 'FAST');
+          pdf.setProperties({
+            title: 'Certificado - ' + currentName,
+            subject: 'Guia de Portão Eletrônico do Zero'
+          });
+          pdf.save('certificado-' + currentName.toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').replace(/[^a-z0-9]+/g, '-') + '.pdf');
+          status.textContent = 'PDF baixado! O certificado foi salvo em uma única página A4 horizontal.';
           status.style.color = '#15803d';
         } catch (error) {
-          status.textContent = 'Erro ao gerar o PDF. Tente novamente com a internet ativa.';
+          console.error('Erro ao gerar certificado:', error);
+          status.textContent = 'Erro ao gerar o PDF. Atualize a página e tente novamente.';
           status.style.color = '#b45309';
         } finally {
           certificate.classList.remove('pdf-export');
